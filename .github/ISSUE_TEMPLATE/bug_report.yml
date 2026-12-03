@@ -1,0 +1,48 @@
+name: Bug report
+description: The setting was not restored, or the plugin misbehaved
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Remove any secrets (tokens, passwords)
+        from logs and screenshots before posting.
+  - type: input
+    id: plugin-version
+    attributes:
+      label: Plugin version
+      placeholder: "e.g. 1.0.0"
+    validations:
+      required: true
+  - type: input
+    id: ks-version
+    attributes:
+      label: Kiosk Satellite version
+      placeholder: "e.g. 2026.10.40"
+    validations:
+      required: true
+  - type: dropdown
+    id: device-owner
+    attributes:
+      label: Is Kiosk Satellite the device owner on this device?
+      description: The plugin only works when it is. If you are not sure, say so — the plugin status and log say "not device owner" when it is not.
+      options:
+        - Yes
+        - No
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log excerpt
+      description: The plugin:wired-adb-keepalive lines from the Kiosk Satellite log, or the plugin status, with any secrets removed.
+    validations:
+      required: false

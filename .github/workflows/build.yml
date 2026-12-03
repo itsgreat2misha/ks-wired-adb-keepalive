@@ -1,0 +1,58 @@
+name: Release
+
+# Kiosk Satellite template flow: a human publishes the release, then
+# this workflow builds and uploads the plugin assets to it, so the
+# assets are uploaded by github-actions[bot] as the Community Plugins
+# checker requires.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+# Least privilege at the workflow level; the build job re-grants
+# contents: write for itself only, because it uploads release assets.
+# The Validate step refuses to run unless the ref is a tag, so a
+# manual dispatch from a branch cannot attach assets to anything.
+permissions:
+  contents: read
+
+jobs:
+  build:
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Validate release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import os
+
+          if os.environ['GITHUB_REF_TYPE'] != 'tag':
+              raise SystemExit('Run this workflow on a release tag, not a branch.')
+          PY
+          gh release view "$GITHUB_REF_NAME"
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+      - name: Install Android build tools
+        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Test
+        run: python3 tools/test.py
+      - name: Build
+        run: python3 tools/build.py --android-platform 35 --version "${GITHUB_REF_NAME#v}"
+      - name: Attach plugin assets to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "$GITHUB_REF_NAME" \
+            dist/*.zip \
+            dist/*.zip.sha256 \
+            dist/kiosk-satellite-plugin.json --clobber
