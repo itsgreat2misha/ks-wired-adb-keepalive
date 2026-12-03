@@ -44,6 +44,37 @@ public final class WiredAdbKeepaliveTest {
         check(!result, "no signal means the wait times out");
         check(took >= 250L, "timed-out wait actually waited, took " + took + " ms");
 
+        // An interrupt ends the wait promptly with InterruptedException,
+        // so shutdownNow can retire a waiting worker at once.
+        final Waiter interruptible = new Waiter();
+        final boolean[] interrupted = new boolean[1];
+        final long[] interruptElapsedMs = new long[1];
+        Thread interruptThread = new Thread(new Runnable() {
+            public void run() {
+                long s = System.nanoTime();
+                try {
+                    interruptible.await(30000L);
+                } catch (InterruptedException e) {
+                    interrupted[0] = true;
+                }
+                interruptElapsedMs[0] = (System.nanoTime() - s) / 1000000L;
+            }
+        });
+        interruptThread.start();
+        Thread.sleep(200L);
+        interruptThread.interrupt();
+        interruptThread.join(5000L);
+        check(interrupted[0], "interrupt ends the wait with InterruptedException");
+        check(interruptElapsedMs[0] < 5000L, "interrupted wait returned promptly, took " + interruptElapsedMs[0] + " ms of a 30000 ms wait");
+
+        // Rate limiting of restores: no previous write, no delay; a
+        // recent write defers by the remainder of the interval; a
+        // write at or past the interval allows the next one at once.
+        check(Decision.writeDelayMs(-1L, 1000L, 5000L) == 0L, "no previous write means no rate-limit delay");
+        check(Decision.writeDelayMs(1000L, 3000L, 5000L) == 3000L, "write 2 s ago defers by the remaining 3 s");
+        check(Decision.writeDelayMs(1000L, 6000L, 5000L) == 0L, "write exactly one interval ago means no delay");
+        check(Decision.writeDelayMs(1000L, 9000L, 5000L) == 0L, "write longer ago than the interval means no delay");
+
         System.out.println("WiredAdbKeepaliveTest: all checks passed");
     }
 

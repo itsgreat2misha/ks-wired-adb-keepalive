@@ -26,6 +26,8 @@ the README's Security section describes the tradeoff. Reports that
 the plugin restored the setting, on a device where Kiosk Satellite is
 the device owner, are not vulnerabilities.
 
-The plugin does nothing on a device where Kiosk Satellite is not the
-device owner. Problems in Kiosk Satellite itself should be reported
-to the Kiosk Satellite project instead.
+On a device where Kiosk Satellite is not the device owner, the
+plugin only checks device-owner status, logs the result, and reports
+it in its status and text sensor; it never writes the setting.
+Problems in Kiosk Satellite itself should be reported to the Kiosk
+Satellite project instead.

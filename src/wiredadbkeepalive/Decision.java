@@ -14,4 +14,17 @@ public final class Decision {
     public static boolean shouldWrite(int currentValue) {
         return currentValue != 1;
     }
+
+    /**
+     * How long to defer a restore so writes stay at least
+     * minIntervalMs apart. lastWriteElapsedMs is the elapsed time of
+     * the previous write on the same clock as nowElapsedMs, or a
+     * negative value when nothing has been written yet. Returns 0
+     * when the write may happen now.
+     */
+    public static long writeDelayMs(long lastWriteElapsedMs, long nowElapsedMs, long minIntervalMs) {
+        if (lastWriteElapsedMs < 0) return 0;
+        long remaining = minIntervalMs - (nowElapsedMs - lastWriteElapsedMs);
+        return remaining > 0 ? remaining : 0;
+    }
 }
