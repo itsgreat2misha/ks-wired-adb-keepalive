@@ -4,8 +4,10 @@ Keep wired Android debugging (`adb_enabled`) turned on, on kiosks where
 Kiosk Satellite is the device owner.
 
 Some devices turn wired debugging off again, for example around a
-reboot. When that happens the kiosk stays unreachable over a USB ADB
-connection until someone turns debugging back on in the device settings.
+reboot. The Portal Mini is one such device: it does not keep wired
+ADB turned on after a reboot. When that happens the kiosk stays
+unreachable over a USB ADB connection until someone turns debugging
+back on in the device settings.
 This plugin turns it back on for you. It checks the setting when it
 starts, keeps re-checking it every 30 seconds for the first 5 minutes,
 and also watches the setting for as long as it runs, so a change at
@@ -28,13 +30,6 @@ before the plugin has started or before the watcher is in place.
   else.
 - Kiosk Satellite 2026.10.40 or newer.
 - Android 7.0 (API 24) or newer.
-
-Whether a device can make Kiosk Satellite its device owner at all
-depends on the device. Android only allows a device owner to be set
-when the device has no accounts on it, and some devices ship with
-built-in system accounts that cannot be removed. Stock Meta Portal
-devices are in that group, so Kiosk Satellite cannot become device
-owner on them, and this plugin cannot work there.
 
 Setting a device owner is part of setting a device up, before
 accounts are added; the steps are device-specific and are not covered
@@ -84,10 +79,6 @@ not the device owner on this device and the plugin cannot work there
 3. Review the plugin and choose **Trust and install**.
 4. Enable **Wired ADB Keepalive** from its entry row.
 
-This plugin is not yet listed in Community Plugins — a submission is
-pending. Until it is listed, install it with the button above or
-manually; searching **Browse plugins** will not find it yet.
-
 For local testing only, **Plugin Manager > Developer Tools > Install
 from ZIP** accepts the ZIP built by `python3 tools/build.py`.
 
@@ -118,14 +109,19 @@ settings.
 
 ## Settings and data
 
-This plugin has no settings and no commands. It collects no data,
-sends no data anywhere, and has no network code. Its only outputs are
-its plugin status, one text sensor, and log lines in the Kiosk
-Satellite log, all on the device itself. The text sensor, **Wired ADB
-keepalive status**, is a plugin reading shown by Kiosk Satellite (and
-sent to Home Assistant as a text sensor when the kiosk is connected
-to one). Its values are `adb_enabled=1` when the setting is on,
-`not device owner`, or `setGlobalSetting failed`.
+This plugin has no settings and no commands. It collects no data and
+has no network code of its own; Kiosk Satellite may forward its text
+sensor to Home Assistant when the kiosk is connected to one. Its only
+outputs are its plugin status, one text sensor, and log lines in the
+Kiosk Satellite log, all on the device itself. The text sensor,
+**Wired ADB keepalive status**, is a plugin reading shown by Kiosk
+Satellite (and sent to Home Assistant as a text sensor when the kiosk
+is connected to one). Its values are `adb_enabled=1` when the setting
+is on, `adb_enabled=0` after a restore attempt that did not take,
+`not device owner`, or `setGlobalSetting failed`. Failure states that
+occur before the first successful check (for example a missing
+Context or a failed device-owner check) appear in the plugin status
+and the log only, not in the sensor.
 
 ## How it works
 
@@ -141,16 +137,25 @@ Once it is, the plugin:
    has already started.
 3. Keeps watching the setting for as long as it runs. A change wakes
    the plugin's worker immediately, and the setting is restored right
-   away, without waiting for the next 30-second re-check.
+   away, without waiting for the next 30-second re-check. As a safety
+   net in case a change is ever missed, a re-check also runs once a
+   day. Restores after the start restore are rate limited to one
+   write every 5 seconds, so something that turns the setting off
+   repeatedly cannot make the plugin write and log at full speed.
 
 Every observed change and every restore is logged with the elapsed
 time since the plugin started. The state is also published as the
 **Wired ADB keepalive status** text sensor and shown in the plugin
 status.
 
-If Android refuses the `setGlobalSetting` call, the plugin logs the
-reason once and does not retry the call: that condition does not fix
-itself. Restarting the plugin (or Kiosk Satellite) checks again.
+If Android refuses the `setGlobalSetting` call because Kiosk
+Satellite is not the device owner, the plugin logs the reason and
+does not retry the call: that condition does not fix itself. A
+temporary failure (for example a system service that is not ready
+yet just after boot) is retried on the re-check cadence during the
+first 5 minutes; if it is still failing after that, the plugin logs
+it and stops. Restarting the plugin (or Kiosk Satellite) checks
+again.
 
 One implementation detail worth knowing: to reach the device-policy
 service the plugin needs an Android `Context`. The Kiosk Satellite
@@ -171,7 +176,10 @@ the plugin logs `NO_CONTEXT` and does nothing.
   connection from a new computer still needs the usual on-device
   approval; the plugin only keeps the on/off flag on.
 - **It does not work without device owner.** There is no root or
-  Shizuku fallback in this plugin.
+  Shizuku fallback in this plugin. If you have root or Shizuku
+  already, use the [Task Scheduler](https://github.com/itsgreat2misha/ks-task-scheduler)
+  plugin instead, which can run the command that turns this setting
+  on through root or Shizuku.
 
 ## Security
 
@@ -213,9 +221,9 @@ keepalive status** text sensor, or the `plugin:wired-adb-keepalive`
 lines in the Kiosk Satellite log:
 
 - **`not device owner`** — Kiosk Satellite is not the device owner on
-  this device, so the plugin cannot set the setting. On a device whose
-  built-in accounts cannot be removed, this cannot be fixed; the
-  plugin will never work there.
+  this device, so the plugin cannot set the setting. The plugin can
+  only work where Kiosk Satellite can be made the device owner,
+  which is a device-setup step (see [Requirements](#requirements)).
 - **`setGlobalSetting failed`** — Android refused the device-owner
   call. The plugin does not retry; check that Kiosk Satellite is still
   the device owner, then restart the plugin by disabling and
