@@ -79,6 +79,20 @@ public interface PluginHost {
     default Map<String, Object> shizukuState() { throw new UnsupportedOperationException("Shizuku is unavailable"); }
     /** SDK 1, shizuku. Run an absolute executable with separate arguments after the user grants KS access. */
     default void executeShizuku(String[] command, int timeoutMs, CommandCallback callback) { throw new UnsupportedOperationException("Shizuku is unavailable"); }
+    /** SDK 1, device.owner. Whether KS is the device owner, as {owner: boolean}. Older KS releases throw. */
+    default Map<String, Object> deviceOwnerState() { throw new UnsupportedOperationException("Device owner access is unavailable"); }
+    /**
+     * SDK 1, device.owner. An Android setting's current value, or null when it is unset. namespace is "global",
+     * "secure" or "system". Android may refuse to show some keys and throws SecurityException for them.
+     */
+    default String readDeviceSetting(String namespace, String key) { throw new UnsupportedOperationException("Device owner access is unavailable"); }
+    /**
+     * SDK 1, device.owner. Change an Android setting through KS's device owner admin, with DevicePolicyManager's
+     * setGlobalSetting, setSecureSetting or setSystemSetting (Android 9 and later). Android decides which keys a
+     * device owner may change and throws SecurityException for the rest. Throws IllegalStateException when KS is
+     * not the device owner. Each change is written to the plugin's log.
+     */
+    default void writeDeviceSetting(String namespace, String key, String value) { throw new UnsupportedOperationException("Device owner access is unavailable"); }
     /** SDK 1, screensaver. Register self-contained HTML as a stock screensaver mode. Does not activate it. */
     default void publishScreensaver(String key, String title, String html) { throw new UnsupportedOperationException("Screensavers are unavailable"); }
     /** SDK 1, screensaver. Register an HTML path relative to assets/ with scalar JSON data. Assets load on demand. */
@@ -97,6 +111,15 @@ public interface PluginHost {
     default void publishScreensaverView(String key, String title, OverlayFactory factory, boolean touch) { throw new UnsupportedOperationException("Touch screensavers are unavailable"); }
     /** SDK 1, screensaver. Remove a renderer. KS retains the session with a black background. */
     default void removeScreensaver(String key) { throw new UnsupportedOperationException("Screensavers are unavailable"); }
+    /**
+     * SDK 1, player. Offer a player under Media Player > Player, listed under This device as the plugin's name and the
+     * title, such as "Radio: Internet Archive". KS calls listener.onActivate once the user picks it and
+     * onDeactivate when the pick moves on. Publishing again under the same key changes the title. key is 1 to 40
+     * lowercase letters, digits and underscores, title up to 80 characters. At most two players per plugin.
+     */
+    default void publishPlayer(String key, String title, PlayerListener listener) { throw new UnsupportedOperationException("Players are unavailable"); }
+    /** SDK 1, player. Withdraw a player. A pick that names it stays and shows the player as unavailable. */
+    default void removePlayer(String key) { throw new UnsupportedOperationException("Players are unavailable"); }
     /** Publish a bounded chart snapshot. SDK 1. */
     default void publishSeries(String key, Map<String, Object> chart) { throw new UnsupportedOperationException("Charts are unavailable"); }
     /** Remove this session's chart with the given key. */
@@ -138,6 +161,13 @@ public interface PluginHost {
     default String assetPath(String name) { throw new UnsupportedOperationException("Plugin assets are unavailable"); }
     /** SDK 1. Open a verified file under the package's assets folder for reading. The caller closes the stream. */
     default java.io.InputStream openAsset(String name) throws java.io.IOException { throw new UnsupportedOperationException("Plugin assets are unavailable"); }
+    /**
+     * SDK 1. Absolute path to a directory of the plugin's own for files it downloads or creates, such as sound packs.
+     * It is created on the first call and survives restarts and updates. KS does not check or sync these files and
+     * settings exports leave them out. The user can clear them on the plugin subpage, which stops the plugin and
+     * starts it again without them. Uninstalling deletes them. Older Kiosk Satellite releases throw.
+     */
+    default String dataDirectory() { throw new UnsupportedOperationException("Plugin storage is unavailable"); }
     /** SDK 1. Display a runtime status in the plugin subpage. */
     default void status(String message, boolean error) { throw new UnsupportedOperationException("SDK 1 required"); }
     /** SDK 1. Persist settings changed by plugin actions or Home Assistant. */
@@ -202,4 +232,11 @@ public interface PluginHost {
     /** SDK 1, entities. Changes arrive as select.KEY with {option: string}. Publish the applied option to confirm it. */
     default void publishSelect(String key, String name, String[] options, String state) { throw new UnsupportedOperationException("SDK 1 required"); }
     default void removeSelect(String key) { throw new UnsupportedOperationException("SDK 1 required"); }
+    /**
+     * SDK 1, entities. A number with a nullable state. Metadata: min (default 0), max (default 100), step (default 1),
+     * unit and mode ("auto", "slider" or "box"). Changes arrive as number.KEY with {value: double}. Publish the
+     * applied value to confirm it.
+     */
+    default void publishNumber(String key, String name, Map<String, Object> metadata, Double state) { throw new UnsupportedOperationException("Plugin numbers are unavailable"); }
+    default void removeNumber(String key) { throw new UnsupportedOperationException("Plugin numbers are unavailable"); }
 }

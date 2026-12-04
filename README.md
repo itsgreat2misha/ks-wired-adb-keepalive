@@ -9,12 +9,10 @@ ADB turned on after a reboot. When that happens the kiosk stays
 unreachable over a USB ADB connection until someone turns debugging
 back on in the device settings.
 This plugin turns it back on for you. It checks the setting when it
-starts, keeps re-checking it every 30 seconds for the first 5 minutes,
-and also watches the setting for as long as it runs, so a change at
-any later time is restored right away. Both are needed: the watcher
-only sees changes that happen while it is watching, so the re-checks
-cover the start-up period, when a device may turn the setting off
-before the plugin has started or before the watcher is in place.
+starts, keeps re-checking it every 30 seconds for the first 5 minutes
+(a device may turn the setting off around boot, possibly before the
+plugin has started), and then every minute for as long as it runs, so
+a change at any later time is restored within about a minute.
 
 ## Requirements
 
@@ -28,7 +26,11 @@ before the plugin has started or before the watcher is in place.
   device owner after that, the plugin logs why, reports
   `not device owner` in its status and text sensor, and does nothing
   else.
-- Kiosk Satellite 2026.10.40 or newer.
+- Kiosk Satellite 2026.12.2 or newer. The plugin uses the device
+  owner access that release adds for plugins, and declares the
+  `device.owner` capability, so the review screen before installing
+  or updating shows a notice that the plugin can change Android
+  settings.
 - Android 7.0 (API 24) or newer.
 
 Setting a device owner is part of setting a device up, before
@@ -53,14 +55,19 @@ the manual steps instead:
 [![Install in Kiosk Satellite](https://kiosksatellite.com/img/badges/plugin-add.svg)](https://kiosksatellite.com/redirect/plugin/?repository=itsgreat2misha/ks-wired-adb-keepalive)
 
 Then enable **Wired ADB Keepalive** from its entry row. There is
-nothing to configure. On the review screen, the only capability the
-plugin declares is `entities`, which it uses for its one status
-sensor; it declares no network or command capability.
+nothing to configure. On the review screen, the plugin declares two
+capabilities: `device.owner`, which is how it sets the setting
+through Kiosk Satellite's device owner admin (the review screen
+shows a notice that the plugin can change Android settings), and
+`entities`, which it uses for its one status sensor. It declares no
+network or command capability.
 
 ### Check it works
 
 1. In the device's settings, turn Android debugging off.
-2. Wait a few seconds.
+2. Wait up to about a minute (the plugin re-checks every 30 seconds
+   in the first 5 minutes after it starts, and every minute after
+   that).
 3. The plugin restores it: debugging is on again, and the plugin
    status in Plugin Manager reads `Wired ADB keepalive on:
    re-asserted adb_enabled=1.`
@@ -118,52 +125,46 @@ Kiosk Satellite log, all on the device itself. The text sensor,
 Satellite (and sent to Home Assistant as a text sensor when the kiosk
 is connected to one). Its values are `adb_enabled=1` when the setting
 is on, `adb_enabled=0` after a restore attempt that did not take,
-`not device owner`, or `setGlobalSetting failed`. Failure states that
-occur before the first successful check (for example a missing
-Context or a failed device-owner check) appear in the plugin status
-and the log only, not in the sensor.
+`not device owner`, or `write failed`. Failure states that occur
+before the first successful check (for example a failed device-owner
+check) appear in the plugin status and the log only, not in the
+sensor.
 
 ## How it works
 
-When the plugin starts it checks that Kiosk Satellite is the device
-owner (and keeps checking for the first 5 minutes if it is not yet).
-Once it is, the plugin:
+When the plugin starts it asks Kiosk Satellite, through the plugin
+host API, whether Kiosk Satellite is the device owner (and keeps
+asking for the first 5 minutes if it is not yet). Once it is, the
+plugin:
 
-1. Reads `adb_enabled` and, if it is not 1, sets it to 1 through
-   `DevicePolicyManager.setGlobalSetting` with Kiosk Satellite's admin
-   component, then reads it back to confirm.
+1. Reads `adb_enabled` through the host API and, if it is not 1,
+   writes it back to 1 through the host API, which sets it with
+   Kiosk Satellite's device owner admin, then reads it back to
+   confirm. Kiosk Satellite writes each change the plugin makes to
+   the plugin's log itself.
 2. Re-checks every 30 seconds for the first 5 minutes, because some
-   devices turn the setting off around boot, possibly after the plugin
-   has already started.
-3. Keeps watching the setting for as long as it runs. A change wakes
-   the plugin's worker immediately, and the setting is restored right
-   away, without waiting for the next 30-second re-check. As a safety
-   net in case a change is ever missed, a re-check also runs once a
-   day. Restores after the start restore are rate limited to one
-   write every 5 seconds, so something that turns the setting off
-   repeatedly cannot make the plugin write and log at full speed.
+   devices turn the setting off around boot, possibly after the
+   plugin has already started.
+3. Keeps re-checking every minute for as long as it runs. The host
+   API has no change event for settings, so polling is how the
+   plugin watches: a change is restored at the next re-check, within
+   about a minute. Restores after the start restore are rate limited
+   to one write every 5 seconds, so something that turns the setting
+   off repeatedly cannot make the plugin write and log at full speed.
 
 Every observed change and every restore is logged with the elapsed
 time since the plugin started. The state is also published as the
 **Wired ADB keepalive status** text sensor and shown in the plugin
 status.
 
-If Android refuses the `setGlobalSetting` call because Kiosk
-Satellite is not the device owner, the plugin logs the reason and
-does not retry the call: that condition does not fix itself. A
-temporary failure (for example a system service that is not ready
-yet just after boot) is retried on the re-check cadence during the
-first 5 minutes; if it is still failing after that, the plugin logs
-it and stops. Restarting the plugin (or Kiosk Satellite) checks
+If Kiosk Satellite is not the device owner, a write is refused and
+the plugin logs the reason and does not retry the write: that
+condition does not fix itself. A temporary failure (for example a
+system service that is not ready yet just after boot) is retried on
+the re-check cadence; a write that is still failing after the first
+5 minutes, across at least one full re-check interval, is logged
+and given up on. Restarting the plugin (or Kiosk Satellite) checks
 again.
-
-One implementation detail worth knowing: to reach the device-policy
-service the plugin needs an Android `Context`. The Kiosk Satellite
-plugin SDK does not hand plugins one, so the plugin looks up Kiosk
-Satellite's own application object through an internal Android class
-(`ActivityThread`). That internal is not a public Android API, and a
-future Android version could restrict it. If the lookup ever fails,
-the plugin logs `NO_CONTEXT` and does nothing.
 
 ## What it does not do
 
@@ -205,12 +206,11 @@ Satellite. See [SECURITY.md](SECURITY.md) for how to report a problem.
   resets on reboot (including the ADB TCP port property behind
   wireless ADB) is out of scope.
 - If a device turns the setting off and on again faster than a check
-  can observe it, only the final value is seen and logged.
-- The internal `Context` lookup described under How it works is the
-  one mechanism available to a Kiosk Satellite plugin; on an Android
-  version that blocks it, the plugin reports `NO_CONTEXT` and does
-  nothing.
-- Developed and tested on Android 10 with Kiosk Satellite 2026.12.1,
+  can observe it, only the final value is seen and logged. A change
+  is restored at the next re-check, so up to about a minute can pass
+  with debugging off (up to 30 seconds in the first 5 minutes after
+  the plugin starts).
+- Developed and tested on Android 10 with Kiosk Satellite 2026.12.2,
   on a device where Kiosk Satellite is the device owner. Other
   combinations meet the stated requirements but are untested.
 
@@ -224,13 +224,11 @@ lines in the Kiosk Satellite log:
   this device, so the plugin cannot set the setting. The plugin can
   only work where Kiosk Satellite can be made the device owner,
   which is a device-setup step (see [Requirements](#requirements)).
-- **`setGlobalSetting failed`** — Android refused the device-owner
-  call. The plugin does not retry; check that Kiosk Satellite is still
-  the device owner, then restart the plugin by disabling and
-  re-enabling it from its entry row in Plugin Manager.
-- **`NO_CONTEXT` in the log** — the internal `Context` lookup failed
-  on this Android version. The plugin does nothing in that state;
-  please open an issue with your Android and Kiosk Satellite versions.
+- **`write failed`** — Android refused the setting write through
+  Kiosk Satellite's device owner admin. The plugin does not retry;
+  check that Kiosk Satellite is still the device owner, then restart
+  the plugin by disabling and re-enabling it from its entry row in
+  Plugin Manager.
 - **Debugging is on but wireless ADB does not connect** — expected on
   devices where the ADB TCP port property is not set persistently.
   That is outside this plugin's scope (see What it does not do).
