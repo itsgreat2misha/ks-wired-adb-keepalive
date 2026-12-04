@@ -42,8 +42,11 @@ import me.jxl.kiosk.plugins.PluginHost;
  * setting reads and writes that throw, are retried on the re-check
  * cadence: a check that throws retries until a clean answer arrives
  * (a clean not-device-owner answer is terminal once the start window
- * ends, and an IllegalStateException or SecurityException refusal on
- * write is terminal at once, because those do not fix themselves),
+ * ends; an IllegalStateException or SecurityException refusal on
+ * write, a SecurityException refusal on read, and an
+ * UnsupportedOperationException from any of the three host calls,
+ * which means the host has no device owner API at all, are terminal
+ * at once, because those do not fix themselves),
  * and a write that keeps failing transiently is latched only when a
  * write attempt fails after the window with failures spanning at
  * least one full re-check interval. Restores are rate limited to one
@@ -79,6 +82,7 @@ public final class WiredAdbKeepalivePlugin implements KioskPlugin {
         boolean throttleLogged;
         boolean readinessError;
         boolean readinessThrowLogged;
+        boolean terminalReady;
         boolean readFailureLogged;
         boolean transientWriteFailed;
         long firstTransientWriteFailureNanos;
@@ -223,7 +227,7 @@ public final class WiredAdbKeepalivePlugin implements KioskPlugin {
         // the cadence, past the window if needed, until a clean answer
         // arrives.
         String notReady = readinessProblem(session);
-        while (notReady != null && current(session.gen)) {
+        while (notReady != null && !session.terminalReady && current(session.gen)) {
             long remainingMs = TimeUnit.NANOSECONDS.toMillis(session.deadlineNanos - System.nanoTime());
             if (remainingMs <= 0 && !session.readinessError) break;
             long waitMs = remainingMs > 0 ? Math.min(POLL_MS, remainingMs) : POLL_MS;
@@ -232,6 +236,15 @@ public final class WiredAdbKeepalivePlugin implements KioskPlugin {
             notReady = readinessProblem(session);
         }
         if (!current(session.gen)) return;
+        if (session.terminalReady) {
+            // The host has no device owner API at all (a Kiosk
+            // Satellite older than 2026.12.2, which minAppVersion
+            // should already exclude): a clean, permanent answer, so
+            // report it in the status and stop instead of retrying.
+            logSafe(session, notReady);
+            statusSafe(session, "Wired ADB keepalive failed: this Kiosk Satellite version has no device owner access.", true);
+            return;
+        }
         if (notReady != null) {
             logSafe(session, notReady);
             statusSafe(session, "Wired ADB keepalive inactive: Kiosk Satellite is not the device owner.", true);
@@ -285,6 +298,12 @@ public final class WiredAdbKeepalivePlugin implements KioskPlugin {
         try {
             Map<String, Object> state = snapshot.deviceOwnerState();
             owner = state != null && Boolean.TRUE.equals(state.get("owner"));
+        } catch (UnsupportedOperationException e) {
+            // Caught before RuntimeException on purpose: this is the
+            // documented old-host failure, not a transient.
+            session.readinessError = false;
+            session.terminalReady = true;
+            return "OWNER_API_UNAVAILABLE: deviceOwnerState is unavailable on this Kiosk Satellite version; will not be retried: " + message(e);
         } catch (RuntimeException e) {
             return readinessThrow(session, message(e));
         } catch (LinkageError e) {
@@ -307,10 +326,17 @@ public final class WiredAdbKeepalivePlugin implements KioskPlugin {
     }
 
     /**
-     * The setting's current value, or null when the host read throws or
-     * returns something unparseable (logged once per failure stretch).
-     * An unset setting reads as -1. A failed read is a failed check,
-     * never a dead worker.
+     * The setting's current value, or null when the host read throws
+     * (logged once per failure stretch). An unset setting reads as
+     * -1, and a stored value that is not a number reads as 0, so the
+     * normal write path restores it. A failed read is a failed check,
+     * never a dead worker. Two refusals are terminal instead, because
+     * they do not fix themselves: UnsupportedOperationException (the
+     * host has no device owner API) and SecurityException (Android
+     * refuses to show this key, which says nothing about whether a
+     * write would be refused, but retrying the read forever in
+     * silence would hide it). Both stop the generation through the
+     * writeFailed latch and report through the status.
      */
     private Integer readSetting(Session session) {
         PluginHost snapshot = safeHost();
@@ -318,21 +344,31 @@ public final class WiredAdbKeepalivePlugin implements KioskPlugin {
         String raw;
         try {
             raw = snapshot.readDeviceSetting(NAMESPACE, KEY);
+        } catch (UnsupportedOperationException e) {
+            session.writeFailed = true;
+            logSafe(session, "READ_API_UNAVAILABLE: readDeviceSetting is unavailable on this Kiosk Satellite version; will not be retried: " + message(e));
+            statusSafe(session, "Wired ADB keepalive failed: this Kiosk Satellite version has no device owner access.", true);
+            return null;
+        } catch (SecurityException e) {
+            session.writeFailed = true;
+            logSafe(session, "READ_REFUSED: readDeviceSetting(adb_enabled) was refused by Android; will not be retried: " + message(e));
+            statusSafe(session, "Wired ADB keepalive failed: the setting could not be read.", true);
+            return null;
         } catch (RuntimeException e) {
             return readFailed(session, message(e));
         } catch (LinkageError e) {
             return readFailed(session, String.valueOf(e));
         }
-        if (raw == null) {
-            session.readFailureLogged = false;
-            return Integer.valueOf(-1);
-        }
         try {
-            int value = Integer.parseInt(raw.trim());
+            int value = Decision.parseValue(raw);
             session.readFailureLogged = false;
             return Integer.valueOf(value);
         } catch (NumberFormatException e) {
-            return readFailed(session, "unparseable value: " + raw);
+            if (!session.readFailureLogged) {
+                session.readFailureLogged = true;
+                logSafe(session, "READ_UNPARSEABLE: adb_enabled reads \"" + raw + "\", not a number; treating it as off so the write restores it.");
+            }
+            return Integer.valueOf(0);
         }
     }
 
@@ -372,21 +408,34 @@ public final class WiredAdbKeepalivePlugin implements KioskPlugin {
         Integer valueBox = readSetting(session);
         if (valueBox == null) {
             session.readbackFailed = true;
+            // No write was attempted in this check, so it must not
+            // extend a transient write-failure streak: the latch in
+            // the write path is about write attempts that keep
+            // failing across a re-check interval, and a stretch of
+            // failed reads contains no write attempts at all.
+            session.transientWriteFailed = false;
+            session.firstTransientWriteFailureNanos = 0;
             return;
         }
         int value = valueBox.intValue();
-        if (value != session.lastObserved) {
+        boolean transitioned = value != session.lastObserved;
+        if (transitioned) {
             logSafe(session, "adb_enabled transition " + label(session.lastObserved) + " -> " + value
                     + " observed by " + source + " at +" + session.elapsedSeconds() + "s");
             session.lastObserved = value;
         }
         if (!Decision.shouldWrite(value)) {
+            // Publish on the start check, and on any later check that
+            // first sees the setting back on after a state the plugin
+            // had published as off or failed, so the status and sensor
+            // cannot sit stale at the old state.
+            boolean needsPublish = "start".equals(source) || transitioned || session.readbackFailed;
             session.readbackFailed = false;
             // The goal state is in place, so any earlier transient
             // write failure is moot.
             session.transientWriteFailed = false;
             session.firstTransientWriteFailureNanos = 0;
-            if ("start".equals(source)) {
+            if (needsPublish) {
                 statusSafe(session, "Wired ADB keepalive on: adb_enabled is already 1.", false);
                 publishSensor(session, "adb_enabled=1");
             }

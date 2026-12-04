@@ -16,6 +16,17 @@ public final class Decision {
     }
 
     /**
+     * Parse a setting value read through the host API. An unset
+     * setting (null) reads as -1. Anything that is not a plain
+     * integer throws NumberFormatException, so the caller can tell a
+     * garbage stored value apart from a failed read.
+     */
+    public static int parseValue(String raw) {
+        if (raw == null) return -1;
+        return Integer.parseInt(raw.trim());
+    }
+
+    /**
      * How long to defer a restore so writes stay at least
      * minIntervalMs apart. lastWriteElapsedMs is the elapsed time of
      * the previous write on the same clock as nowElapsedMs, or a

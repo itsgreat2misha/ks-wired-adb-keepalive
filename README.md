@@ -229,6 +229,10 @@ lines in the Kiosk Satellite log:
   check that Kiosk Satellite is still the device owner, then restart
   the plugin by disabling and re-enabling it from its entry row in
   Plugin Manager.
+- **`READ_REFUSED` in the log** — Android refused to show the
+  setting to Kiosk Satellite, so the plugin could not check it. The
+  plugin stops and reports this in its status instead of retrying
+  in silence.
 - **Debugging is on but wireless ADB does not connect** — expected on
   devices where the ADB TCP port property is not set persistently.
   That is outside this plugin's scope (see What it does not do).
