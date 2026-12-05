@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-12-04
+
+### Changed
+
+- **Minimum Kiosk Satellite version raised to 2026.12.2.** The
+  plugin now uses the device owner access that release adds for
+  plugins, and declares the `device.owner` capability, so the
+  review screen before installing or updating shows a notice that
+  the plugin can change Android settings. Kiosk Satellite older
+  than 2026.12.2 cannot install this version.
+- The plugin reaches the setting only through the Kiosk Satellite
+  host API (`deviceOwnerState`, `readDeviceSetting`,
+  `writeDeviceSetting`), which sets it with Kiosk Satellite's
+  device owner admin. The previous design, which obtained an
+  Android Context through reflection and called
+  `DevicePolicyManager` directly, is removed.
+- The setting is no longer watched with a change observer, because
+  the host API has no change event. After the first 5 minutes
+  (30-second re-checks, as before), the plugin now re-checks every
+  minute, so a change is restored within about a minute instead of
+  right away.
+
 ## [1.0.1] - 2026-12-03
 
 ### Fixed

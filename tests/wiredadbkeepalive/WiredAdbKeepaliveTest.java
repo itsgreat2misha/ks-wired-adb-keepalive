@@ -8,6 +8,14 @@ public final class WiredAdbKeepaliveTest {
         check(Decision.shouldWrite(0), "value 0 means write");
         check(Decision.shouldWrite(-1), "missing value (-1) counts as not 1, means write");
 
+        check(Decision.parseValue(null) == -1, "unset setting (null) parses as -1");
+        check(Decision.parseValue("1") == 1, "\"1\" parses as 1");
+        check(Decision.parseValue("0") == 0, "\"0\" parses as 0");
+        check(Decision.parseValue(" 1 ") == 1, "surrounding whitespace is trimmed");
+        check(parseThrows("abc"), "a non-numeric stored value throws, so the caller can treat it as off");
+        check(parseThrows(""), "an empty stored value throws");
+        check(parseThrows("2147483648"), "an overflowing stored value throws");
+
         // Regression: a wake signal must end the worker's wait at once,
         // not queue behind the full poll interval.
         final Waiter waiter = new Waiter();
@@ -81,5 +89,14 @@ public final class WiredAdbKeepaliveTest {
     private static void check(boolean condition, String label) {
         if (!condition) throw new AssertionError("FAILED: " + label);
         System.out.println("ok: " + label);
+    }
+
+    private static boolean parseThrows(String raw) {
+        try {
+            Decision.parseValue(raw);
+            return false;
+        } catch (NumberFormatException e) {
+            return true;
+        }
     }
 }

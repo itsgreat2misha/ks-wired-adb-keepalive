@@ -6,9 +6,9 @@ import java.util.concurrent.TimeUnit;
 /**
  * An interruptible wait between re-checks, kept free of Android types
  * so it can be unit-tested on a plain JVM. The worker thread waits on
- * this instead of sleeping: wake() ends the wait at once, so a check
- * triggered by the settings observer runs immediately rather than
- * queuing behind a sleep.
+ * this instead of sleeping: an interrupt ends the wait at once, so
+ * shutdownNow can retire a waiting worker immediately, and wake() can
+ * end a wait early if a check ever needs to run ahead of the cadence.
  */
 public final class Waiter {
     private boolean woken;
