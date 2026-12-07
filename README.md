@@ -47,20 +47,32 @@ when it is not.
 > read [Security](#security) first, and only install this plugin on
 > devices where you accept that tradeoff.
 
-Open this page on the kiosk itself and use the button below to open
-this plugin in your Kiosk Satellite, where you review it and choose
-**Trust and install**. If you are reading this on another device, use
-the manual steps instead:
+Wired ADB Keepalive is listed in the Community Plugins catalog, and
+that is the normal way to install it:
+
+1. In Kiosk Satellite, open **Settings > Plugin Manager**.
+2. Open the **Community Plugins** list and find **Wired ADB
+   Keepalive**.
+3. Open its entry, review the plugin, and install it from there.
+4. Enable **Wired ADB Keepalive** from its entry row. There is
+   nothing to configure.
+
+On the review screen, the plugin declares two capabilities:
+`device.owner`, which is how it sets the setting through Kiosk
+Satellite's device owner admin (the review screen shows a notice
+that the plugin can change Android settings), and `entities`, which
+it uses for its one status sensor. It declares no network or command
+capability.
+
+If you are not using the catalog, for example on a Kiosk Satellite
+version without the catalog or when installing a specific release,
+you can install from this repository instead. Open this page on the
+kiosk itself and use the button below to open this plugin in your
+Kiosk Satellite, where you review it and choose **Trust and
+install**. If you are reading this on another device, use the
+manual steps below instead:
 
 [![Install in Kiosk Satellite](https://kiosksatellite.com/img/badges/plugin-add.svg)](https://kiosksatellite.com/redirect/plugin/?repository=itsgreat2misha/ks-wired-adb-keepalive)
-
-Then enable **Wired ADB Keepalive** from its entry row. There is
-nothing to configure. On the review screen, the plugin declares two
-capabilities: `device.owner`, which is how it sets the setting
-through Kiosk Satellite's device owner admin (the review screen
-shows a notice that the plugin can change Android settings), and
-`entities`, which it uses for its one status sensor. It declares no
-network or command capability.
 
 ### Check it works
 
